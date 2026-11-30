@@ -2804,8 +2804,7 @@ JKResidueAtSingularity[crystal_, hMat_, potential_, etas_,
         "Elliptic",
          Total[(#[[2]] JKEllipticResidueFromBlocks[JKLinearIntegrandData[hMat, potential, nvec, "Elliptic"], positions, #[[1]], root]) & /@ stableFlags],
         _, Message[JKResidue::UnknownMode]
-        ] Times @@
-        Array[Subscript[x, #]^nvec[[#]] &, Length[nvec]]
+        ]
       ]]
 ];
 
