@@ -2804,44 +2804,52 @@ JKResidueAtSingularity[crystal_, hMat_, potential_, etas_,
         "Elliptic",
          Total[(#[[2]] JKEllipticResidueFromBlocks[JKLinearIntegrandData[hMat, potential, nvec, "Elliptic"], positions, #[[1]], root]) & /@ stableFlags],
         _, Message[JKResidue::UnknownMode]
-        ] Times @@
-        Array[Subscript[x, #]^nvec[[#]] &, Length[nvec]]
+        ]
       ]]
 ];
 
 JKInvariantsFromNode[hMat_, potential_, eta_, order_, node_, mode_ : "Euler", prohibitedNodes_ : {}, hrule_ : {h1-> Subscript[t,1], h2 -> Subscript[t,2], h3 -> y}] :=
-  With[{hs = Symbol["h" <> ToString[#]] & /@ Range[3],
+  With[{theta = If[ListQ[eta], eta, eta[nv]], hs = Symbol["h" <> ToString[#]] & /@ Range[3],
   root = Prepend[ConstantArray[0, 4], node]}, 
   {encodedHMat = Map[h |-> 
   With[{e = Expand[h]}, 
    Append[Coefficient[e, #] & /@ hs, e /. Thread[hs -> 0]]], 
  Map[DeleteDuplicates, hMat, {2}], {3}],
-    (* eta is either a list (one value per node) or a function of the dimension vector returning such a list,
-       e.g. for framed quivers whose framing node must get -eta.n; the perturbation is drawn once *)
     pert = Partition[RandomSample[Range[10^4], Length[hMat] order], order]/10^6},
-   {etasOf = If[ListQ[eta], Function[nv, (val |-> Table[val, order]) /@ eta + pert], Function[nv, (val |-> Table[val, order]) /@ eta[nv] + pert]]},
+   {thetaOf = Function[nv, (val |-> Table[val, order]) /@ theta + pert]},
       {moves = Table[Join[
         Flatten[Table[If[MemberQ[prohibitedNodes, tt], {}, {tt, -#} & /@ encodedHMat[[nn, tt]]], {tt, Length[encodedHMat]}], 1],
         Flatten[Table[If[MemberQ[prohibitedNodes, tt], {}, {tt, #} & /@ encodedHMat[[tt, nn]]], {tt, Length[encodedHMat]}], 1]],
        {nn, Length[encodedHMat]}]},
     (* atoms are expressed as {node, a1, a2, a3, a0} of height a1 h1 + a2 h2 + a3 h3 + a0 *)
-    Module[{level, crystals = {}},
+    Module[{grow, crystals},
     PrintTemporary["Starting to investigate all crystals starting by type ", node];
-     level = {{root}};
-     Do[
+     grow[mvs_] := Module[{level = {{root}}, found = {}}, Do[
       level = DeleteDuplicates[Join @@ ((crys |-> Flatten[Table[
         With[{new = Prepend[atom[[2 ;;]] + mv[[2]], mv[[1]]]},
          If[new[[1]] == node && Order[new, root] === 1,
           Nothing, Sort[Append[crys, new]]]],
-        {atom, crys}, {mv, moves[[atom[[1]]]]}], 1]) /@ level)];
-        crystals = Join[crystals, level], {order - 1}];
+        {atom, crys}, {mv, mvs[[atom[[1]]]]}], 1]) /@ level)];
+        found = Join[found, level], {order - 1}]; found];
+     crystals = grow[moves];
+     (* translated copies (invariants.tex, sec:coincident): for unframed quivers, the configurations grown with the vector moves
+        u -> u +- d in addition to the arrows, but not along the arrows alone, are added at the non-primitive dimension vectors *)
+     If[! MemberQ[prohibitedNodes, node], crystals = Join[crystals, Select[Complement[grow[MapThread[Join, {moves,
+        With[{e = Expand[JKPotentialDegree[hMat, potential]]}, With[{dd = Append[Coefficient[e, #] & /@ hs, e /. Thread[hs -> 0]]},
+         Table[{{nn, dd}, {nn, -dd}}, {nn, Length[hMat]}]]]}]], crystals], GCD @@ Values[Counts[First /@ #]] > 1 &]]];
      (* a crystal is passed on as {atoms, root}: the atoms {node, height} and the position of the root atom *)
      crystals = (crys |-> {{{#[[1]], #[[2 ;; 4]] . hs + #[[5]]} & /@ crys, First[FirstPosition[crys, root, {1}, {1}, Heads -> False]]},
           1/(Times @@ (Factorial /@ Values[Counts[crys]]))}) /@ crystals;
     PrintTemporary["Now computing the JK contribution of the ", Length[crystals], " possible crystals"];
     (* contributions are summed per dimension vector directly, instead of extracting coefficients from the full sum *)
-    Merge[Join[{<||>}, (cw |-> With[{nv = Lookup[Counts[First /@ cw[[1, 1]]], Range[Length[hMat]], 0]}, <|nv ->
-          (cw[[2]] JKResidueAtSingularity[cw[[1]], hMat, potential, etasOf[nv], mode, hrule] /. Subscript[x, _] -> 1)|>]) /@ crystals], Total]
+    Merge[(cw |-> With[{nv = Lookup[Counts[First /@ cw[[1, 1]]], Range[Length[hMat]], 0]}, <|nv ->
+          (* labelling average for vanishing theta *)
+          (cw[[2]] Mean[Map[permutationPerNode |-> JKResidueAtSingularity[cw[[1]], hMat, potential,
+               MapThread[{etasOfNode, permutation} |-> Join[etasOfNode[[permutation]], Drop[etasOfNode, Length[permutation]]], {thetaOf[nv], permutationPerNode}],
+               mode, hrule],
+            If[AnyTrue[Rest[Most[Tuples[Range[0, #] & /@ nv]]], subVector |-> Total[nv] theta . subVector == Total[subVector] theta . nv],
+              Tuples[Permutations[Range[#]] & /@ nv], {Range /@ nv}]]]
+           )|>]) /@ crystals, Total]
 ]];
 
 JKResidueFromNode[hMat_, potential_, eta_, order_, node_, mode_ : "Euler", simplify_: True, prohibitedNodes_ : {}, hrule_ : {h1-> Subscript[t,1], h2 -> Subscript[t,2], h3 -> y}] :=
