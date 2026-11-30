@@ -2825,16 +2825,21 @@ JKInvariantsFromNode[hMat_, potential_, eta_, order_, node_, mode_ : "Euler", pr
         Flatten[Table[If[MemberQ[prohibitedNodes, tt], {}, {tt, #} & /@ encodedHMat[[tt, nn]]], {tt, Length[encodedHMat]}], 1]],
        {nn, Length[encodedHMat]}]},
     (* atoms are expressed as {node, a1, a2, a3, a0} of height a1 h1 + a2 h2 + a3 h3 + a0 *)
-    Module[{level, crystals = {}},
+    Module[{grow, crystals},
     PrintTemporary["Starting to investigate all crystals starting by type ", node];
-     level = {{root}};
-     Do[
+     grow[mvs_] := Module[{level = {{root}}, found = {}}, Do[
       level = DeleteDuplicates[Join @@ ((crys |-> Flatten[Table[
         With[{new = Prepend[atom[[2 ;;]] + mv[[2]], mv[[1]]]},
          If[new[[1]] == node && Order[new, root] === 1,
           Nothing, Sort[Append[crys, new]]]],
-        {atom, crys}, {mv, moves[[atom[[1]]]]}], 1]) /@ level)];
-        crystals = Join[crystals, level], {order - 1}];
+        {atom, crys}, {mv, mvs[[atom[[1]]]]}], 1]) /@ level)];
+        found = Join[found, level], {order - 1}]; found];
+     crystals = grow[moves];
+     (* translated copies (invariants.tex, sec:coincident): for unframed quivers, the configurations grown with the vector moves
+        u -> u +- d in addition to the arrows, but not along the arrows alone, are added at the non-primitive dimension vectors *)
+     If[! MemberQ[prohibitedNodes, node], crystals = Join[crystals, Select[Complement[grow[MapThread[Join, {moves,
+        With[{e = Expand[JKPotentialDegree[hMat, potential]]}, With[{dd = Append[Coefficient[e, #] & /@ hs, e /. Thread[hs -> 0]]},
+         Table[{{nn, dd}, {nn, -dd}}, {nn, Length[hMat]}]]]}]], crystals], GCD @@ Values[Counts[First /@ #]] > 1 &]]];
      (* a crystal is passed on as {atoms, root}: the atoms {node, height} and the position of the root atom *)
      crystals = (crys |-> {{{#[[1]], #[[2 ;; 4]] . hs + #[[5]]} & /@ crys, First[FirstPosition[crys, root, {1}, {1}, Heads -> False]]},
           1/(Times @@ (Factorial /@ Values[Counts[crys]]))}) /@ crystals;
